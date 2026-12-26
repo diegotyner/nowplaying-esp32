@@ -3,4 +3,6 @@
 
 bool screenBegin();
 void drawMessage(const char *msg);
-void drawTrack(const Track &track, const uint8_t *cover); // nullptr = no cover
+
+// pixels: COVER*COVER values, 1 = on, 0 = off. nullptr = no cover
+void drawTrack(const Track &track, const uint8_t *pixels);

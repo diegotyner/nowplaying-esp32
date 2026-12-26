@@ -1,11 +1,13 @@
 #include "cover_art.h"
+#include "dither.h"
 #include "net.h"
 #include "now_playing.h"
 #include "screen.h"
 #include <Arduino.h>
 
 constexpr uint32_t POLL_MS = 10000;
-static uint8_t gray[COVER * COVER]; // cover brightness, 0-255
+static uint8_t gray[COVER * COVER];   // cover brightness, 0-255
+static uint8_t pixels[COVER * COVER]; // dithered cover, 1 = on, 0 = off
 
 void setup() {
   Serial.begin(115200);
@@ -41,5 +43,7 @@ void loop() {
 
   bool hasCover = track.playing && fetchCover(track, gray);
   Serial.printf("%s (cover: %s)\n", song.c_str(), hasCover ? "yes" : "no");
-  drawTrack(track, hasCover ? gray : nullptr);
+  if (hasCover)
+    dither_otsu(gray, pixels, COVER, COVER); // swap algorithms here
+  drawTrack(track, hasCover ? pixels : nullptr);
 }

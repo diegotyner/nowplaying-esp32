@@ -17,7 +17,6 @@ bool screenBegin() {
   return true;
 }
 
-// ---------- Screen ----------
 void drawMessage(const char *msg) {
   display.clearDisplay();
   display.setTextSize(1);
@@ -27,11 +26,10 @@ void drawMessage(const char *msg) {
   display.display();
 }
 
-// Simple version: each pixel is fully on or off
-static void drawCover(const uint8_t *cover) {
+static void drawCover(const uint8_t *pixels) {
   for (int y = 0; y < COVER; y++)
     for (int x = 0; x < COVER; x++)
-      if (cover[y * COVER + x] > 127)
+      if (pixels[y * COVER + x])
         display.drawPixel(x, y, SSD1306_WHITE);
 }
 
@@ -56,7 +54,7 @@ static int drawColumn(const String &text, int y, int maxLines) {
   return y;
 }
 
-void drawTrack(const Track &track, const uint8_t *cover) {
+void drawTrack(const Track &track, const uint8_t *pixels) {
   if (!track.playing) {
     drawMessage("Nothing playing");
     return;
@@ -65,8 +63,8 @@ void drawTrack(const Track &track, const uint8_t *cover) {
   display.setTextSize(1);
   display.setTextWrap(false);
 
-  if (cover) {
-    drawCover(cover);
+  if (pixels) {
+    drawCover(pixels);
     int y = drawColumn(track.artist, 0, 2);
     drawColumn(track.title, y + 4, 4);
   } else {

@@ -3,3 +3,9 @@
 
 secrets.h
 
+.venv/
+__pycache__/
+.pytest_cache/
+tools/*.so
+tools/covers/
+tools/output/
