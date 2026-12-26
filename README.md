@@ -13,3 +13,11 @@ Circuit is described here:
 | SDA      | GPIO 21 | 
 
 > Be careful about plugging into the OLED display while powered, risks damaging display. Unplug power (ESP32) before making connections.
+
+
+Files:
+- track.h : Small struct for defining data in current playing track
+- net : Setting up wifi and making simple fetches
+- now_playing : Fetching current playing song off ListenBrainz
+- cover_art : fetch cover art off itunes and grayscale
+- screen : controlling the OLED
