@@ -44,6 +44,7 @@ void loop() {
   bool hasCover = track.playing && fetchCover(track, gray);
   Serial.printf("%s (cover: %s)\n", song.c_str(), hasCover ? "yes" : "no");
   if (hasCover)
-    dither_otsu(gray, pixels, COVER, COVER); // swap algorithms here
+    // dithering algorithm. dither.h has additional options.
+    dither_floyd(gray, pixels, COVER, COVER);
   drawTrack(track, hasCover ? pixels : nullptr);
 }

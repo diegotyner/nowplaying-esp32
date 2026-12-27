@@ -8,7 +8,9 @@
 extern "C" {
 void dither_threshold(const uint8_t *gray, uint8_t *out, int w, int h);
 void dither_otsu(const uint8_t *gray, uint8_t *out, int w, int h);
-void dither_bayer(const uint8_t *gray, uint8_t *out, int w, int h);
+void dither_bayer4(const uint8_t *gray, uint8_t *out, int w, int h);
+void dither_bayer(const uint8_t *gray, uint8_t *out, int w,
+                  int h); // defaults to 8
 void dither_floyd(const uint8_t *gray, uint8_t *out, int w, int h);
 void dither_atkinson(const uint8_t *gray, uint8_t *out, int w, int h);
 }

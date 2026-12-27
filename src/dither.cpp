@@ -57,16 +57,75 @@ void dither_otsu(const uint8_t *gray, uint8_t *out, int w, int h) {
     out[i] = (gray[i] > best_t) ? 1 : 0;
 }
 
+void dither_bayer4(const uint8_t *gray, uint8_t *out, int w, int h) {
+  static const uint8_t MATRIX_SIZE = 4;
+  int BAYER4[MATRIX_SIZE][MATRIX_SIZE] = {{0, 128, 32, 160},
+                                          {192, 64, 224, 96},
+                                          {48, 176, 16, 144},
+                                          {240, 112, 208, 80}};
+
+  for (int r = 0; r < h; r++) {
+    for (int c = 0; c < w; c++) {
+      bool decision =
+          gray[r * w + c] > BAYER4[r % MATRIX_SIZE][c % MATRIX_SIZE];
+      out[r * w + c] = decision;
+    }
+  }
+}
 void dither_bayer(const uint8_t *gray, uint8_t *out, int w, int h) {
-  // TODO
-  (void)gray;
-  memset(out, 0, w * h);
+  static const uint8_t MATRIX_SIZE = 8;
+  int BAYER8[MATRIX_SIZE][MATRIX_SIZE] = {
+      {0, 128, 32, 160, 8, 136, 40, 168},
+      {192, 64, 224, 96, 200, 72, 232, 104},
+      {48, 176, 16, 144, 56, 184, 24, 152},
+      {240, 112, 208, 80, 248, 120, 216, 88},
+      {12, 140, 44, 172, 4, 132, 36, 164},
+      {204, 76, 236, 108, 196, 68, 228, 100},
+      {60, 188, 28, 156, 52, 180, 20, 148},
+      {252, 124, 220, 92, 244, 116, 212, 84},
+  };
+  for (int r = 0; r < h; r++) {
+    for (int c = 0; c < w; c++) {
+      bool decision =
+          gray[r * w + c] > BAYER8[r % MATRIX_SIZE][c % MATRIX_SIZE];
+      out[r * w + c] = decision;
+    }
+  }
 }
 
+struct Spread {
+  int dr, dc, weight;
+};
+static const Spread FLOYD[] = {
+    {0, 1, 7},
+    {1, -1, 3},
+    {1, 0, 5},
+    {1, 1, 1},
+};
+
 void dither_floyd(const uint8_t *gray, uint8_t *out, int w, int h) {
-  // TODO
-  (void)gray;
-  memset(out, 0, w * h);
+  std::vector<int16_t> cur(w, 0);
+  std::vector<int16_t> next(w, 0);
+
+  for (int r = 0; r < h; r++) {
+    for (int c = 0; c < w; c++) {
+      int curval = gray[r * w + c] + cur[c];
+      bool decision = curval > 127;
+      // Find err: if it's white, error is val-255. Else, it's val-0
+      int err = decision ? curval - 255 : curval;
+      for (const Spread &s : FLOYD) {
+        int new_c = c + s.dc;
+        if (new_c < 0 || new_c >= w)
+          continue;
+
+        std::vector<int16_t> &row = (s.dr == 0) ? cur : next;
+        row[new_c] += err * s.weight / 16;
+      }
+      out[r * w + c] = decision;
+    }
+    std::swap(cur, next);
+    std::fill(next.begin(), next.end(), 0);
+  }
 }
 
 void dither_atkinson(const uint8_t *gray, uint8_t *out, int w, int h) {
