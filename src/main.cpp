@@ -5,9 +5,26 @@
 #include "screen.h"
 #include <Arduino.h>
 
+constexpr int BUTTON_PIN = 0; // BOOT button
 constexpr uint32_t POLL_MS = 10000;
 static uint8_t gray[COVER * COVER];   // cover brightness, 0-255
 static uint8_t pixels[COVER * COVER]; // dithered cover, 1 = on, 0 = off
+
+struct Dither {
+  const char *name;
+  void (*run)(const uint8_t *, uint8_t *, int, int);
+};
+static const Dither DITHERS[] = {
+    {"atkinson", dither_atkinson},
+    {"floyd", dither_floyd},
+    {"bayer", dither_bayer},
+    {"otsu", dither_otsu},
+};
+constexpr int DITHER_COUNT = sizeof(DITHERS) / sizeof(DITHERS[0]);
+
+static int algo = 0;
+static Track shown; // what's on screen now
+static bool hasCover = false;
 
 void setup() {
   Serial.begin(115200);
@@ -18,33 +35,55 @@ void setup() {
   }
   drawMessage("Connecting to Wi-Fi");
   connectWifi();
+  drawMessage("Connected");
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+}
+
+static void drawCoverAndTrack() {
+  // Declared globally
+  if (hasCover)
+    DITHERS[algo].run(gray, pixels, COVER, COVER);
+  drawTrack(shown, hasCover ? pixels : nullptr);
+}
+
+static bool buttonPressed() {
+  static bool wasDown = false;
+  static uint32_t lastChange = 0;
+  bool down = digitalRead(BUTTON_PIN) == LOW;
+  if (down == wasDown || millis() - lastChange < 50)
+    return false;
+  lastChange = millis();
+  wasDown = down;
+  return down;
 }
 
 void loop() {
   static uint32_t lastPoll = 0;
-  static bool first = true;
   static String lastSong;
 
-  if (!first && millis() - lastPoll < POLL_MS)
+  if (buttonPressed() && hasCover) {
+    algo = (algo + 1) % DITHER_COUNT;
+    Serial.println(DITHERS[algo].name);
+    drawCoverAndTrack();
+  }
+
+  // lastPoll==0 is a proxy for the first run
+  if (lastPoll != 0 && millis() - lastPoll < POLL_MS)
     return;
   lastPoll = millis();
 
-  Track track;
-  if (!getNowPlaying(track)) {
+  // Shown gets passed by reference
+  if (!getNowPlaying(shown)) {
     Serial.println("Fetch failed, keeping last screen");
     return;
   }
 
-  String song = track.artist + "|" + track.title;
-  if (!first && song == lastSong)
+  String song = shown.artist + "|" + shown.title;
+  if (song == lastSong)
     return; // same song, nothing to redraw
-  first = false;
   lastSong = song;
 
-  bool hasCover = track.playing && fetchCover(track, gray);
+  hasCover = shown.playing && fetchCover(shown, gray);
   Serial.printf("%s (cover: %s)\n", song.c_str(), hasCover ? "yes" : "no");
-  if (hasCover)
-    // dithering algorithm. dither.h has additional options.
-    dither_floyd(gray, pixels, COVER, COVER);
-  drawTrack(track, hasCover ? pixels : nullptr);
+  drawCoverAndTrack();
 }

@@ -12,6 +12,10 @@ void dither_threshold(const uint8_t *gray, uint8_t *out, int w, int h) {
       out[y * w + x] = gray[y * w + x] > 127;
 }
 
+// Fantastic introduction to dithering here, speaks on most of the algorithm's
+// listed here and more:
+// https://tannerhelland.com/2012/12/28/dithering-eleven-algorithms-source-code.html
+
 // Like dither_threshold, but picks the cutoff from the image's histogram
 // Fantastic guide here:
 // http://www.labbookpages.co.uk/software/imgProc/otsuThreshold.html
@@ -57,6 +61,8 @@ void dither_otsu(const uint8_t *gray, uint8_t *out, int w, int h) {
     out[i] = (gray[i] > best_t) ? 1 : 0;
 }
 
+// Bayer uses a matrix of adjacent/relative thresholds to emulate greyscale
+// using groups of pixels
 void dither_bayer4(const uint8_t *gray, uint8_t *out, int w, int h) {
   static const uint8_t MATRIX_SIZE = 4;
   int BAYER4[MATRIX_SIZE][MATRIX_SIZE] = {{0, 128, 32, 160},
@@ -103,6 +109,9 @@ static const Spread FLOYD[] = {
     {1, 1, 1},
 };
 
+// An error propogation algorithm. Propogates errors to neighboring cells, and
+// uses neighbors errors to decide whether the current cell should be
+// above/below the threshold
 void dither_floyd(const uint8_t *gray, uint8_t *out, int w, int h) {
   std::vector<int16_t> cur(w, 0);
   std::vector<int16_t> next(w, 0);
@@ -128,8 +137,32 @@ void dither_floyd(const uint8_t *gray, uint8_t *out, int w, int h) {
   }
 }
 
+static const Spread ATKINSON[] = {
+    {0, 1, 1}, {0, 2, 1}, {1, -1, 1}, {1, 0, 1}, {1, 1, 1}, {2, 0, 1},
+};
 void dither_atkinson(const uint8_t *gray, uint8_t *out, int w, int h) {
-  // TODO
-  (void)gray;
-  memset(out, 0, w * h);
+  std::vector<int16_t> cur(w, 0);
+  std::vector<int16_t> next(w, 0);
+  std::vector<int16_t> nextnext(w, 0);
+  std::vector<int16_t> *rows[] = {&cur, &next, &nextnext};
+
+  for (int r = 0; r < h; r++) {
+    for (int c = 0; c < w; c++) {
+      int curval = gray[r * w + c] + cur[c];
+      bool decision = curval > 127;
+      // Find err: if it's white, error is val-255. Else, it's val-0
+      int err = decision ? curval - 255 : curval;
+      for (const Spread &s : ATKINSON) {
+        int new_c = c + s.dc;
+        if (new_c < 0 || new_c >= w)
+          continue;
+
+        (*(rows[s.dr]))[new_c] += err / 8;
+      }
+      out[r * w + c] = decision;
+    }
+    std::swap(cur, next);
+    std::swap(next, nextnext);
+    std::fill(nextnext.begin(), nextnext.end(), 0);
+  }
 }

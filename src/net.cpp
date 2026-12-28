@@ -1,7 +1,7 @@
 #include "net.h"
 #include "secrets.h"
-#include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
 
 // ---------- Network ----------

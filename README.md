@@ -1,7 +1,7 @@
 
 # nowplaying-esp32
 
-A desk display that shows the song I'm listening to, with its album cover on an ESP32 and a 0.96" OLED. Covers are reduced to 1-bit black and white for the display
+A desk display that shows the song I'm listening to, with its album cover on an ESP32 and a 0.96" OLED. Covers are reduced to 1-bit black and white for the display.
 
 ### Visualization of different algorithms
 
