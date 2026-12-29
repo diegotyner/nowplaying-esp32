@@ -6,11 +6,12 @@
 #include "track.h"
 #include <Arduino.h>
 #include <cstdint>
+#include <cstring>
 
-constexpr int BUTTON_PIN = 4; // BOOT button
+constexpr int BUTTON_PIN = 4; // GPIO4 pin
 constexpr uint32_t POLL_MS = 10000;
-static uint8_t gray[COVER * COVER];   // cover brightness, 0-255
-static uint8_t pixels[COVER * COVER]; // dithered cover, 1 = on, 0 = off
+static uint8_t download_buf[COVER * COVER]; // cover buf for fetch worker
+static uint8_t pixels[COVER * COVER];       // dithered cover, 1 = on, 0 = off
 
 struct Dither {
   const char *name;
@@ -26,10 +27,10 @@ constexpr int DITHER_COUNT = sizeof(DITHERS) / sizeof(DITHERS[0]);
 
 enum class CoverState { None, Loading, Ready };
 struct SongState {
-  uint32_t updateCount = 0;
+  uint32_t updateCount = 0; // update once on song fetch, again on cover fetch
   Track track;
-  // CoverState cover = CoverState::None;
-  // uint8_t gray[COVER * COVER];
+  CoverState cover = CoverState::None;
+  uint8_t gray[COVER * COVER];
 };
 struct SharedState {
   SongState data;
@@ -47,7 +48,7 @@ static void fetchTask(void *) {
   for (;;) {
     Track fresh;
     // fresh gets passed by reference
-    if (getNowPlaying(fresh)) { // true if fetch returns
+    if (getNowPlaying(fresh)) { // Blocking
       String songHash = fresh.artist + "|" + fresh.title;
       // exec on song change
       if (songHash != lastSongHash) {
@@ -55,16 +56,37 @@ static void fetchTask(void *) {
         xSemaphoreTake(shared.lock, portMAX_DELAY);
         shared.data.track = fresh;
         shared.data.updateCount++;
+        shared.data.cover =
+            (fresh.playing) ? CoverState::Loading : CoverState::None;
         xSemaphoreGive(shared.lock);
         lastSongHash = songHash;
+
+        if (fresh.playing) { // if we could potentially find a cover
+          uint32_t coverFetchStart = millis();
+          bool gotCover = fetchCover(fresh, download_buf); // blocking
+          Serial.printf("[fetch] cover %s in %lu ms\n",
+                        gotCover ? "ok" : "failed",
+                        (unsigned long)(millis() - coverFetchStart));
+          xSemaphoreTake(shared.lock, portMAX_DELAY);
+          if (gotCover) {
+            memcpy(shared.data.gray, download_buf,
+                   COVER * COVER * sizeof(uint8_t));
+          }
+          shared.data.cover = (gotCover) ? CoverState::Ready : CoverState::None;
+          shared.data.updateCount++;
+          xSemaphoreGive(shared.lock);
+        }
       }
     } else {
-      Serial.println("Fetch failed, keeping last screen");
+      Serial.println("[fetch] Fetch failed, waiting for next poll");
       // Add a failure graphic?
     }
 
     // this version will end up taking poll+fetch ms though. next ver should
     // account for fetch lag
+    Serial.printf("[fetch] stack left: %u bytes, heap: %u\n",
+                  (unsigned)uxTaskGetStackHighWaterMark(nullptr),
+                  (unsigned)ESP.getFreeHeap());
     vTaskDelay(pdMS_TO_TICKS(POLL_MS));
   }
 }
@@ -87,7 +109,7 @@ void setup() {
 static void drawCoverAndTrack() {
   // Declared globally
   if (hasCover)
-    DITHERS[algo].run(gray, pixels, COVER, COVER);
+    DITHERS[algo].run(stateCopy.gray, pixels, COVER, COVER);
   drawTrack(stateCopy.track, hasCover ? pixels : nullptr);
 }
 
@@ -99,6 +121,8 @@ static bool buttonPressed() {
     return false;
   lastChange = millis();
   wasDown = down;
+  if (down)
+    Serial.println("[loop] button pressed");
   return down;
 }
 
@@ -113,8 +137,6 @@ static bool copyIfNew(SongState &mine) {
 }
 
 void loop() {
-  static uint32_t lastSongCount = 0;
-
   if (buttonPressed() && hasCover) {
     algo = (algo + 1) % DITHER_COUNT;
     Serial.println(DITHERS[algo].name);
@@ -124,8 +146,9 @@ void loop() {
   // State copy gets read with lock, and copied if new
   if (copyIfNew(stateCopy)) {
     String song = stateCopy.track.artist + "|" + stateCopy.track.title;
-    hasCover = stateCopy.track.playing && fetchCover(stateCopy.track, gray);
-    Serial.printf("%s (cover: %s)\n", song.c_str(), hasCover ? "yes" : "no");
+    hasCover = stateCopy.cover == CoverState::Ready;
+    Serial.printf("[loop] %s (cover: %s)\n", song.c_str(),
+                  hasCover ? "yes" : "no");
 
     drawCoverAndTrack();
   }
