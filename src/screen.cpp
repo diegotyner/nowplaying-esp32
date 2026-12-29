@@ -63,17 +63,9 @@ void drawTrack(const Track &track, const uint8_t *pixels) {
   display.setTextSize(1);
   display.setTextWrap(false);
 
-  if (pixels) {
-    drawCover(pixels);
-    int y = drawColumn(track.artist, 0, 2);
-    drawColumn(track.title, y + 4, 4);
-  } else {
-    display.setCursor(0, 0);
-    display.print(track.artist);
-    display.setTextSize(2);
-    display.setTextWrap(true);
-    display.setCursor(0, 16);
-    display.print(track.title);
-  }
+  drawCover(pixels); // Album cover || spinner || fallback
+  int y = drawColumn(track.artist, 0, 2);
+  drawColumn(track.title, y + 4, 4);
+
   display.display();
 }
