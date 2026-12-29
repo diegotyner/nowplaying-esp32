@@ -6,6 +6,7 @@
 #include "track.h"
 #include <Arduino.h>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 constexpr int BUTTON_PIN = 4; // GPIO4 pin
@@ -69,8 +70,7 @@ static void fetchTask(void *) {
                         (unsigned long)(millis() - coverFetchStart));
           xSemaphoreTake(shared.lock, portMAX_DELAY);
           if (gotCover) {
-            memcpy(shared.data.gray, download_buf,
-                   COVER * COVER * sizeof(uint8_t));
+            memcpy(shared.data.gray, download_buf, sizeof(download_buf));
           }
           shared.data.cover = (gotCover) ? CoverState::Ready : CoverState::None;
           shared.data.updateCount++;
@@ -106,11 +106,42 @@ void setup() {
   xTaskCreate(fetchTask, "fetch", 12288, nullptr, 1, nullptr);
 }
 
+static void drawSpinner(uint8_t *pixels) {
+  float cycle =
+      (millis() % 1000) / 1000.0f * TWO_PI; // fraction of progress. 0-2pi
+  // circle centered on 31-32 ?
+  for (int r = 0; r < COVER; r++) {
+    for (int c = 0; c < COVER; c++) {
+      int radiusSquared = ((r - 32) * (r - 32) + (c - 32) * (c - 32));
+      bool on_radius = (11 * 11 < radiusSquared) && (radiusSquared < 15 * 15);
+      if (!on_radius)
+        continue; // already colored black by memset
+
+      // purposely rounded UP. gives range of 0-2pi
+      float angle = atan2f(r - 32, c - 32) + 3.1416f;
+      float diff = std::abs(angle - cycle);
+      if (diff > PI)
+        diff = TWO_PI - diff; // take the short way around the circle
+      pixels[r * COVER + c] = diff <= 0.3; // 0.3 of a pi half is lit. ~10%
+    }
+  }
+}
+
 static void drawCoverAndTrack() {
   // Declared globally
-  if (hasCover)
+  if (hasCover) {
     DITHERS[algo].run(stateCopy.gray, pixels, COVER, COVER);
-  drawTrack(stateCopy.track, hasCover ? pixels : nullptr);
+  } else {
+    // code to assign pixels anyway, either spinner or note depending on
+    // stateCopy.
+    memset(pixels, 0, sizeof(pixels));
+    if (stateCopy.cover == CoverState::Loading) {
+      drawSpinner(pixels);
+    } else { // no cover available
+      // music note fallback
+    }
+  }
+  drawTrack(stateCopy.track, pixels);
 }
 
 static bool buttonPressed() {
@@ -121,8 +152,6 @@ static bool buttonPressed() {
     return false;
   lastChange = millis();
   wasDown = down;
-  if (down)
-    Serial.println("[loop] button pressed");
   return down;
 }
 
@@ -144,12 +173,14 @@ void loop() {
   }
 
   // State copy gets read with lock, and copied if new
-  if (copyIfNew(stateCopy)) {
+  bool updateAvailable = copyIfNew(stateCopy);
+  if (updateAvailable || stateCopy.cover == CoverState::Loading) {
     String song = stateCopy.track.artist + "|" + stateCopy.track.title;
     hasCover = stateCopy.cover == CoverState::Ready;
-    Serial.printf("[loop] %s (cover: %s)\n", song.c_str(),
-                  hasCover ? "yes" : "no");
-
+    if (updateAvailable) {
+      Serial.printf("[loop] %s (cover: %s)\n", song.c_str(),
+                    hasCover ? "yes" : "no");
+    }
     drawCoverAndTrack();
   }
   delay(10);
