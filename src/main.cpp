@@ -3,9 +3,11 @@
 #include "net.h"
 #include "now_playing.h"
 #include "screen.h"
+#include "track.h"
 #include <Arduino.h>
+#include <cstdint>
 
-constexpr int BUTTON_PIN = 0; // BOOT button
+constexpr int BUTTON_PIN = 4; // BOOT button
 constexpr uint32_t POLL_MS = 10000;
 static uint8_t gray[COVER * COVER];   // cover brightness, 0-255
 static uint8_t pixels[COVER * COVER]; // dithered cover, 1 = on, 0 = off
@@ -22,9 +24,50 @@ static const Dither DITHERS[] = {
 };
 constexpr int DITHER_COUNT = sizeof(DITHERS) / sizeof(DITHERS[0]);
 
+enum class CoverState { None, Loading, Ready };
+struct SongState {
+  uint32_t updateCount = 0;
+  Track track;
+  // CoverState cover = CoverState::None;
+  // uint8_t gray[COVER * COVER];
+};
+struct SharedState {
+  SongState data;
+  SemaphoreHandle_t lock;
+};
+static SharedState shared;
+
 static int algo = 0;
-static Track shown; // what's on screen now
+static SongState stateCopy;
 static bool hasCover = false;
+
+static void fetchTask(void *) {
+  String lastSongHash;
+
+  for (;;) {
+    Track fresh;
+    // fresh gets passed by reference
+    if (getNowPlaying(fresh)) { // true if fetch returns
+      String songHash = fresh.artist + "|" + fresh.title;
+      // exec on song change
+      if (songHash != lastSongHash) {
+        // need lock to mutate data (string read nonatomic)
+        xSemaphoreTake(shared.lock, portMAX_DELAY);
+        shared.data.track = fresh;
+        shared.data.updateCount++;
+        xSemaphoreGive(shared.lock);
+        lastSongHash = songHash;
+      }
+    } else {
+      Serial.println("Fetch failed, keeping last screen");
+      // Add a failure graphic?
+    }
+
+    // this version will end up taking poll+fetch ms though. next ver should
+    // account for fetch lag
+    vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+  }
+}
 
 void setup() {
   Serial.begin(115200);
@@ -37,13 +80,15 @@ void setup() {
   connectWifi();
   drawMessage("Connected");
   pinMode(BUTTON_PIN, INPUT_PULLUP);
+  shared.lock = xSemaphoreCreateMutex();
+  xTaskCreate(fetchTask, "fetch", 12288, nullptr, 1, nullptr);
 }
 
 static void drawCoverAndTrack() {
   // Declared globally
   if (hasCover)
     DITHERS[algo].run(gray, pixels, COVER, COVER);
-  drawTrack(shown, hasCover ? pixels : nullptr);
+  drawTrack(stateCopy.track, hasCover ? pixels : nullptr);
 }
 
 static bool buttonPressed() {
@@ -57,9 +102,18 @@ static bool buttonPressed() {
   return down;
 }
 
+// Copies the shared state if it changed. Returns true if there's something new.
+static bool copyIfNew(SongState &mine) {
+  xSemaphoreTake(shared.lock, portMAX_DELAY);
+  bool isNew = shared.data.updateCount != mine.updateCount;
+  if (isNew)
+    mine = shared.data;
+  xSemaphoreGive(shared.lock);
+  return isNew;
+}
+
 void loop() {
-  static uint32_t lastPoll = 0;
-  static String lastSong;
+  static uint32_t lastSongCount = 0;
 
   if (buttonPressed() && hasCover) {
     algo = (algo + 1) % DITHER_COUNT;
@@ -67,23 +121,13 @@ void loop() {
     drawCoverAndTrack();
   }
 
-  // lastPoll==0 is a proxy for the first run
-  if (lastPoll != 0 && millis() - lastPoll < POLL_MS)
-    return;
-  lastPoll = millis();
+  // State copy gets read with lock, and copied if new
+  if (copyIfNew(stateCopy)) {
+    String song = stateCopy.track.artist + "|" + stateCopy.track.title;
+    hasCover = stateCopy.track.playing && fetchCover(stateCopy.track, gray);
+    Serial.printf("%s (cover: %s)\n", song.c_str(), hasCover ? "yes" : "no");
 
-  // Shown gets passed by reference
-  if (!getNowPlaying(shown)) {
-    Serial.println("Fetch failed, keeping last screen");
-    return;
+    drawCoverAndTrack();
   }
-
-  String song = shown.artist + "|" + shown.title;
-  if (song == lastSong)
-    return; // same song, nothing to redraw
-  lastSong = song;
-
-  hasCover = shown.playing && fetchCover(shown, gray);
-  Serial.printf("%s (cover: %s)\n", song.c_str(), hasCover ? "yes" : "no");
-  drawCoverAndTrack();
+  delay(10);
 }

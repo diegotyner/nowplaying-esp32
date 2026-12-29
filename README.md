@@ -18,12 +18,15 @@ Open folder as project, then:
 - Copy `include/secrets_public.h` to `include/secrets.h` and fill in your Wi-Fi details (2.4 GHz only) and ListenBrainz username
 
 Circuit is described here: 
-| OLED 0.96 Pin | ESP32   | 
-|----------|---------|
-| Vin      | 3.3V    | 
-| GND      | GND     | 
-| SCL      | GPIO 22 | 
-| SDA      | GPIO 21 | 
+| From           | To                      |
+| -------------- | ----------------------- |
+| ESP32 GND      | Breadboard `-` rail     |
+| OLED GND       | Breadboard `-` rail     |
+| OLED VCC       | ESP32 3V3               |
+| OLED SDA       | ESP32 GPIO 21 (D21)     |
+| OLED SCL       | ESP32 GPIO 22 (D22)     |
+| Button, leg A  | ESP32 GPIO 4 (D4)       |
+| Button, leg B  | Breadboard `-` rail     |
 
 > Be careful about plugging into the OLED display while powered, risks damaging display. Unplug power (ESP32) before making connections.
 

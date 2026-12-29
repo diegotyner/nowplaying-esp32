@@ -137,6 +137,9 @@ void dither_floyd(const uint8_t *gray, uint8_t *out, int w, int h) {
   }
 }
 
+// A less aggressive error propogation algorith. Often results in "washing out"
+// blacks and whites instead of dotting them. I think it's my favorite for album
+// covers
 static const Spread ATKINSON[] = {
     {0, 1, 1}, {0, 2, 1}, {1, -1, 1}, {1, 0, 1}, {1, 1, 1}, {2, 0, 1},
 };
